@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PSL Sign Recognizer</title>
+<style>
+  :root { --bg:#f4f6fa; --card:#ffffff; --ink:#1b2430; --muted:#5b6675; --line:#d5dbe5; --accent:#1f5fbf; --ok:#1f9d55; --warn:#b7791f; --bad:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Segoe UI, Roboto, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#1f3a5f; color:#fff; padding:14px 22px; font-size:20px; font-weight:600; }
+  main { max-width:1100px; margin:18px auto; padding:0 16px; display:grid; grid-template-columns: minmax(320px, 640px) 1fr; gap:18px; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .stage { position:relative; width:100%; aspect-ratio:4/3; background:#222; border-radius:8px; overflow:hidden; }
+  .stage video { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; transform:scaleX(-1); }
+  .stage canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .off { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#9aa5b5; font-size:16px; text-align:center; padding:20px; }
+  .fps { position:absolute; left:10px; top:8px; color:#3df08a; font-weight:700; font-size:14px; text-shadow:0 0 3px #000; }
+  .sign { font-size:42px; font-weight:700; min-height:54px; }
+  .bar { height:12px; background:#e5e9f0; border-radius:6px; overflow:hidden; margin:6px 0 4px; }
+  .bar > div { height:100%; width:0; background:#9aa5b5; transition:width .08s; }
+  .muted { color:var(--muted); font-size:13px; }
+  .msg { min-height:22px; font-weight:600; color:var(--warn); margin:4px 0 8px; }
+  .sentence { font-size:28px; font-weight:700; min-height:44px; border:1px dashed var(--line); border-radius:8px; padding:6px 10px; margin:8px 0 12px; word-break:break-word; }
+  button { font:inherit; padding:8px 14px; margin:3px 4px 3px 0; border:1px solid var(--line); background:#fff; border-radius:8px; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  .banner { grid-column:1 / -1; border-radius:8px; padding:10px 14px; font-weight:600; display:none; }
+  .banner.warn { display:block; background:#fff3cd; border:1px solid #e0b030; color:#6b4d00; }
+  .banner.err  { display:block; background:#fde2e0; border:1px solid #d9534f; color:#7a1f19; }
+  .banner.ok   { display:block; background:#e3f6ea; border:1px solid #5cb85c; color:#1d5a30; }
+  label { display:block; margin-top:10px; font-size:14px; }
+  input[type=range] { width:100%; }
+  .chips span { display:inline-block; background:#e8eef9; border-radius:14px; padding:3px 10px; margin:3px 4px 0 0; font-size:13px; }
+</style>
+</head>
+<body>
+<header>PSL Sign Recognizer</header>
+<main>
+  <div id="banner" class="banner"></div>
+
+  <section class="card">
+    <div class="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div id="off" class="off">Camera is off. Press Start.</div>
+      <div id="fps" class="fps"></div>
+    </div>
+    <div style="margin-top:10px">
+      <button id="startBtn" class="primary">Start</button>
+      <button id="stopBtn" disabled>Stop</button>
+      <button id="clearBtn">Clear</button>
+      <button id="undoBtn">Undo word</button>
+      <button id="speakBtn">Speak sentence</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="muted">Current sign</div>
+    <div id="sign" class="sign">-</div>
+    <div class="bar"><div id="confBar"></div></div>
+    <div id="confText" class="muted">confidence 0.00</div>
+    <div id="message" class="msg"></div>
+    <div class="muted">Sentence</div>
+    <div id="sentence" class="sentence">...</div>
+
+    <label>Confidence threshold: <b id="thrVal"></b>
+      <input id="thr" type="range" min="0.30" max="0.99" step="0.01" value="{{ thr }}">
+    </label>
+    <label>Smoothing window (frames): <b id="winVal"></b>
+      <input id="win" type="range" min="3" max="20" step="1" value="{{ win }}">
+    </label>
+    <label><input id="autoSpeak" type="checkbox" checked> Speak each word automatically</label>
+    <div class="muted" style="margin-top:12px">Signs this model knows:</div>
+    <div id="signs" class="chips"><span>-</span></div>
+    <p class="muted" style="margin-top:12px">Hold a sign steady for about 1.5 seconds. To repeat the same word, drop your hand out of view first.
+    Voice comes from your browser (Chrome or Edge).</p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],
+  [13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const cid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2);
+let running = false, stream = null;
+
+function getCookie(name) {
+  const m = document.cookie.split("; ").find((c) => c.startsWith(name + "="));
+  return m ? decodeURIComponent(m.split("=")[1]) : "";
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function banner(kind, text) {
+  const b = $("banner");
+  b.className = "banner " + (kind || "");
+  b.textContent = text || "";
+}
+
+function speak(text) {
+  if (!text || !("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-US";
+  speechSynthesis.speak(u);
+}
+
+function drawHands(hands) {
+  const cv = $("overlay"), v = $("video");
+  const w = v.clientWidth || 640, h = v.clientHeight || 480;
+  if (cv.width !== w) cv.width = w;
+  if (cv.height !== h) cv.height = h;
+  const g = cv.getContext("2d");
+  g.clearRect(0, 0, w, h);
+  g.lineWidth = 2;
+  for (const pts of hands) {
+    g.strokeStyle = "#ffffff";
+    for (const [a, b] of CONNECTIONS) {
+      g.beginPath(); g.moveTo(pts[a][0] * w, pts[a][1] * h); g.lineTo(pts[b][0] * w, pts[b][1] * h); g.stroke();
+    }
+    g.fillStyle = "#ff2d2d";
+    for (const p of pts) { g.beginPath(); g.arc(p[0] * w, p[1] * h, 3.5, 0, 6.2832); g.fill(); }
+  }
+}
+
+function render(d) {
+  const thr = parseFloat($("thr").value);
+  $("sign").textContent = d.hand ? (d.stable || d.label || "-") : "-";
+  $("confBar").style.width = Math.round(d.confidence * 100) + "%";
+  $("confBar").style.background = d.confidence >= thr ? "#1f9d55" : "#9aa5b5";
+  $("confText").textContent = "confidence " + d.confidence.toFixed(2);
+  $("message").textContent = d.message || "";
+  $("sentence").textContent = d.sentence || "...";
+  drawHands(d.landmarks || []);
+  if (d.new_word && $("autoSpeak").checked) speak(d.new_word);
+}
+
+async function start() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  } catch (e) {
+    banner("err", "Camera could not be opened (" + (e.name || "error") + "). Click the camera icon in the address bar and choose Allow, " +
+      "and close Zoom, Teams or the Camera app if they are using the camera.");
+    return;
+  }
+  const v = $("video");
+  v.srcObject = stream;
+  try { await v.play(); } catch (e) { /* autoplay is allowed after a click */ }
+  running = true;
+  $("off").style.display = "none";
+  $("startBtn").disabled = true; $("stopBtn").disabled = false;
+  loop();
+}
+
+function stop() {
+  running = false;
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  $("video").srcObject = null;
+  $("off").style.display = "flex";
+  $("fps").textContent = "";
+  $("startBtn").disabled = false; $("stopBtn").disabled = true;
+  const cv = $("overlay"); cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+}
+
+async function loop() {
+  const c = document.createElement("canvas");
+  const cx = c.getContext("2d");
+  const times = [];
+  while (running) {
+    const v = $("video");
+    const vw = v.videoWidth || 640, vh = v.videoHeight || 480;
+    c.width = 640; c.height = Math.round(640 * vh / vw);          // keep the camera's own shape
+    cx.drawImage(v, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.7));
+    const url = "/api/frame/?cid=" + cid + "&thr=" + $("thr").value + "&win=" + $("win").value;
+    try {
+      const resp = await fetch(url, { method: "POST", headers: { "X-CSRFToken": getCookie("csrftoken"), "Content-Type": "image/jpeg" }, body: blob });
+      const d = await resp.json();
+      if (!resp.ok || !d.ok) {
+        banner("err", d.error || "Server error");
+        await sleep(600);
+        continue;
+      }
+      if ($("banner").className.indexOf("err") >= 0) loadStatus();
+      render(d);
+    } catch (e) {
+      banner("err", "Cannot reach the server. Is the terminal window still running 'python manage.py runserver'?");
+      await sleep(1000);
+      continue;
+    }
+    times.push(performance.now()); if (times.length > 30) times.shift();
+    if (times.length > 1) $("fps").textContent = (1000 * (times.length - 1) / (times[times.length - 1] - times[0])).toFixed(0) + " FPS";
+  }
+}
+
+async function action(name) {
+  const resp = await fetch("/api/action/" + name + "/?cid=" + cid, { method: "POST", headers: { "X-CSRFToken": getCookie("csrftoken") } });
+  const d = await resp.json();
+  if (d.ok) $("sentence").textContent = d.sentence || "...";
+}
+
+async function loadStatus() {
+  try {
+    const d = await (await fetch("/api/status/")).json();
+    if (d.stub) banner("warn", (d.reason || "No model") + ". Showing a FAKE word (hello) only. Train first: python train_model.py");
+    else banner("ok", "Model ready. " + d.classes.length + " signs known.");
+    const box = $("signs"); box.innerHTML = "";
+    for (const c of (d.classes || [])) { const s = document.createElement("span"); s.textContent = c.replace(/_/g, " "); box.appendChild(s); }
+    if (!(d.classes || []).length) { const s = document.createElement("span"); s.textContent = "-"; box.appendChild(s); }
+  } catch (e) { banner("err", "Cannot reach the server."); }
+}
+
+$("startBtn").addEventListener("click", start);
+$("stopBtn").addEventListener("click", stop);
+$("clearBtn").addEventListener("click", () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); action("clear"); });
+$("undoBtn").addEventListener("click", () => action("undo"));
+$("speakBtn").addEventListener("click", () => speak($("sentence").textContent.replace("...", "")));
+for (const id of ["thr", "win"]) {
+  const upd = () => { $(id + "Val").textContent = $(id).value; };
+  $(id).addEventListener("input", upd); upd();
+}
+loadStatus();
+</script>
+</body>
+</html>

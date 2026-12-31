@@ -1,0 +1,23 @@
+{
+  "model_type": "mlp",
+  "params": {},
+  "use_extra": false,
+  "feature_spec": "v1.0",
+  "sklearn_version": "1.6.1",
+  "date": "2026-12-31",
+  "dataset_version": "v1",
+  "classes": [
+    "hello",
+    "help",
+    "no",
+    "perfect",
+    "sit",
+    "small",
+    "sorry",
+    "stop",
+    "what",
+    "yes"
+  ],
+  "loso_f1": 0.20850516608858136,
+  "infer_ms_mean": 2.670447000709828
+}

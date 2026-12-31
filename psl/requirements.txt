@@ -1,0 +1,13 @@
+# Tested together on Python 3.12 (Linux). Python 3.10 or 3.11 recommended on Windows.
+# The exact same versions must be installed on every PC: the saved model (.pkl) depends on scikit-learn.
+# mediapipe 0.10.18 is the last line that still has the older mp.solutions.hands API this code uses.
+mediapipe==0.10.18
+numpy==1.26.4
+protobuf==4.25.9
+opencv-python==4.11.0.86
+pandas==2.2.3
+scikit-learn==1.6.1
+joblib==1.4.2
+Django==5.2.20
+pytest==8.3.4
+# Speech is done by your web browser (Chrome or Edge), so no speech library is needed.

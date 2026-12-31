@@ -1,0 +1,65 @@
+{
+  "rows": 800,
+  "dropped": {
+    "nan_or_inf": 100,
+    "duplicates": 0,
+    "zero_scale": 0,
+    "outliers": 0
+  },
+  "rows_per_sign_per_person": {
+    "P01": {
+      "hello": 0,
+      "help": 0,
+      "no": 25,
+      "perfect": 0,
+      "sit": 50,
+      "small": 0,
+      "sorry": 50,
+      "stop": 0,
+      "what": 25,
+      "yes": 31
+    },
+    "P02": {
+      "hello": 0,
+      "help": 0,
+      "no": 0,
+      "perfect": 50,
+      "sit": 0,
+      "small": 50,
+      "sorry": 0,
+      "stop": 50,
+      "what": 0,
+      "yes": 32
+    },
+    "PO1": {
+      "hello": 50,
+      "help": 82,
+      "no": 0,
+      "perfect": 50,
+      "sit": 0,
+      "small": 50,
+      "sorry": 0,
+      "stop": 50,
+      "what": 0,
+      "yes": 32
+    },
+    "PO2": {
+      "hello": 50,
+      "help": 43,
+      "no": 0,
+      "perfect": 0,
+      "sit": 0,
+      "small": 0,
+      "sorry": 0,
+      "stop": 0,
+      "what": 0,
+      "yes": 30
+    }
+  },
+  "small_classes": [
+    "sit",
+    "sorry",
+    "no",
+    "what"
+  ]
+}
